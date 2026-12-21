@@ -6,7 +6,9 @@ These cover the secure-by-default posture introduced for the security review:
   when DEBUG is on (#2),
 - HTTPS cookie/redirect/HSTS hardening is applied whenever DEBUG is off (#5),
 - the database is env-selected: Postgres when DJANGO_DB_HOST is present,
-  SQLite otherwise, so non-docker local dev needs zero setup (#47).
+  SQLite otherwise, so non-docker local dev needs zero setup (#47),
+- the number of trusted proxies in front of the app is a non-negative
+  integer, and a bad value stops the app instead of weakening the limiter.
 """
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from presence_site.settings import (
     resolve_databases,
     resolve_debug,
     resolve_secret_key,
+    resolve_trusted_proxies,
     security_overrides,
 )
 
@@ -150,3 +153,20 @@ class TestAppliedSettings:
         # settings_test relaxes only the SSL redirect so the test client (which
         # speaks plain HTTP) is not 301'd on every request.
         assert settings.SECURE_SSL_REDIRECT is False
+
+
+class TestResolveTrustedProxies:
+    def test_defaults_to_one_proxy(self):
+        assert resolve_trusted_proxies({}) == 1
+
+    def test_blank_is_treated_as_missing(self):
+        assert resolve_trusted_proxies({"PRESENCE_TRUSTED_PROXIES": "  "}) == 1
+
+    @pytest.mark.parametrize("raw, expected", [("0", 0), ("2", 2), (" 3 ", 3)])
+    def test_uses_env_value(self, raw, expected):
+        assert resolve_trusted_proxies({"PRESENCE_TRUSTED_PROXIES": raw}) == expected
+
+    @pytest.mark.parametrize("raw", ["-1", "one", "1.5"])
+    def test_rejects_a_value_that_is_not_a_count(self, raw):
+        with pytest.raises(ImproperlyConfigured, match="PRESENCE_TRUSTED_PROXIES"):
+            resolve_trusted_proxies({"PRESENCE_TRUSTED_PROXIES": raw})

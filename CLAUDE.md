@@ -181,7 +181,10 @@ so callers cannot enumerate which presences exist (do not reintroduce
 attempts per client IP via `presence/ratelimit.py` (in-process LocMemCache,
 which is coherent only because the web container runs a single worker);
 exceeding the limit yields `429`. A successful auth clears the caller's
-counter. The runner container serves no HTTP and never touches this cache.
+counter. The client IP is the `X-Forwarded-For` entry that
+`PRESENCE_TRUSTED_PROXIES` (default 1: Caddy or Traefik) places from the right;
+never use the leftmost entry, which the client controls. `/admin/login/`
+redirects to the throttled `/login/`, because the admin login view has no limit. The runner container serves no HTTP and never touches this cache.
 
 ### Configuration is environment-driven
 

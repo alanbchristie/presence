@@ -63,7 +63,12 @@ services:
       # No default: a superuser is created only when this is set (entrypoint.sh
       # skips creation otherwise), so there is no built-in admin/admin login.
       DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-}
-      PRESENCE_SERVER: ${PRESENCE_SERVER:-runserver}
+      PRESENCE_SERVER: ${PRESENCE_SERVER:-gunicorn}
+      # How many proxies add an X-Forwarded-For entry in front of the app:
+      # 1 for Caddy. Set 0 when clients reach port 8000 directly
+      # (PRESENCE_WEB_BIND=0.0.0.0), so they cannot forge their IP to avoid
+      # the rate limiter.
+      PRESENCE_TRUSTED_PROXIES: ${PRESENCE_TRUSTED_PROXIES:-1}
       # The dedicated runner container owns the state-machine loop; the web
       # container must not also spawn the in-process thread.
       PRESENCE_RUN_RUNNER: "false"
