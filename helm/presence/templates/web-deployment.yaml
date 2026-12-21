@@ -84,6 +84,10 @@ spec:
         # web pod must not also spawn the in-process runner thread.
         - name: PRESENCE_RUN_RUNNER
           value: "false"
+        # The rate limiter's client IP is the X-Forwarded-For entry that this
+        # many proxies add, counted from the right (see presence/ratelimit.py).
+        - name: PRESENCE_TRUSTED_PROXIES
+          value: {{ .Values.web.trustedProxies | quote }}
         - name: DJANGO_ALLOWED_HOSTS
           value: {{ include "presence.allowedHosts" . | quote }}
         - name: DJANGO_CSRF_TRUSTED_ORIGINS

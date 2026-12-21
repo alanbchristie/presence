@@ -59,7 +59,8 @@ Docker Compose reads a `.env` file in the project root (gitignored). Copy `.env.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PRESENCE_SERVER` | `runserver` | HTTP server: `runserver` (dev) or `gunicorn` (recommended for non-dev). See [HTTP server](#http-server). |
+| `PRESENCE_SERVER` | `gunicorn` | HTTP server: `gunicorn` (production) or `runserver` (local dev only). See [HTTP server](#http-server). |
+| `PRESENCE_TRUSTED_PROXIES` | `1` | How many proxies add an `X-Forwarded-For` entry in front of the app. Keep `1` for Caddy. Set `0` when clients reach port 8000 directly. See [Client IP and the rate limiter](#client-ip-and-the-rate-limiter). |
 | `DJANGO_DEBUG` | `True` | `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off`. |
 | `DJANGO_SECRET_KEY` | _(insecure dev key)_ | Set this for any non-dev deployment. Generate with `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"`. |
 | `PRESENCE_DB_PASSWORD` | `presence` | PostgreSQL password shared by the `db`, `web` and `runner` services. The database publishes no host port, but set a strong value for any non-dev deployment anyway. |
@@ -85,12 +86,22 @@ The app continues to listen on host port 8000 (plain HTTP) for direct curl acces
 
 `PRESENCE_SERVER` chooses which HTTP server fronts the app:
 
-- **`runserver`** (default) — Django's development server. Only suitable for local dev.
-- **`gunicorn`** — Recommended for any non-dev use. Mature, sync WSGI server.
+- **`gunicorn`** (default) — A mature, sync WSGI server. Use it for any deployment.
+- **`runserver`** — Django's development server. Use it for local development only.
 
 Either way the web server runs **single-worker**: the failed-login/API rate limiter uses an in-process cache that is only coherent within one process. (State transitions are driven by the separate `runner` container, so they no longer pin the worker count — a shared cache backend is the remaining prerequisite for multi-worker web.)
 
-In `gunicorn` mode the entrypoint runs `python manage.py collectstatic --noinput` at boot so admin/static assets are served by [whitenoise](https://whitenoise.readthedocs.io/).
+In both modes the entrypoint runs `python manage.py collectstatic --noinput` at boot so admin/static assets are served by [whitenoise](https://whitenoise.readthedocs.io/).
+
+### Client IP and the rate limiter
+
+The failed-login and API rate limiter counts failures per client IP. A client can send any `X-Forwarded-For` header, so the app trusts only the entries that its own proxies add. Each proxy adds its entry on the right, so the client IP is the entry `PRESENCE_TRUSTED_PROXIES` places from the right.
+
+- **`1`** (default) — one proxy: Caddy in the compose stack, or the ingress controller under Helm (`web.trustedProxies`).
+- **`0`** — no proxy. The limiter uses the connection's address and ignores the header. Use this when clients reach port 8000 directly (`PRESENCE_WEB_BIND=0.0.0.0`).
+- **`2` or more** — more proxies that append to `X-Forwarded-For`, for example a load balancer in front of Caddy.
+
+If the header has fewer entries than this count, the request did not pass through all the proxies, and the limiter uses the connection's address. A value that is not a whole number of 0 or more stops the app.
 
 Container-only environment baked into `docker-compose.yml`:
 
@@ -175,6 +186,7 @@ most likely to change:
 | `ingress.publicPort` | `0` | The port of the public URL, when it is not the scheme's default. Added to `DJANGO_CSRF_TRUSTED_ORIGINS`, which must match the browser's `Origin` header exactly. |
 | `ingress.tls.enabled` / `ingress.tls.secretName` | `false` / `""` | Serve HTTPS from a certificate Secret (cert-manager creates it; it need not exist beforehand). |
 | `ingress.tls.clusterIssuer` | `acme` | The cert-manager `ClusterIssuer` asked to fill that Secret. Blank it to manage the certificate yourself. |
+| `web.trustedProxies` | `1` | How many proxies add an `X-Forwarded-For` entry in front of the web pod. `1` is the ingress controller. See [Client IP and the rate limiter](#client-ip-and-the-rate-limiter). |
 | `compression.enabled` | `false` | Compress responses via a Traefik `compress` middleware. Requires Traefik's CRDs. |
 | `postgresql.enabled` | `true` | Turn off to use `externalDatabase.*` instead. |
 | `postgresql.persistence.size` | `2Gi` | PVC size (k3s defaults to the `local-path` storage class). |

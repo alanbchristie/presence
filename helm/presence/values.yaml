@@ -76,6 +76,12 @@ web:
   # second replica would silently halve the effective limit. Present here
   # only to document that; changing it has no effect.
   replicaCount: 1
+  # How many proxies add an X-Forwarded-For entry in front of the web pod:
+  # 1 for the ingress controller (Traefik on k3s). The failed-login/API rate
+  # limiter trusts only the entries they add, counted from the right, so a
+  # client cannot forge its IP. Add 1 for each extra proxy in front of the
+  # controller that appends to X-Forwarded-For.
+  trustedProxies: 1
   service:
     type: ClusterIP
     port: 80

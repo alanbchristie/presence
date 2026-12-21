@@ -1044,3 +1044,26 @@ def test_node_selector_and_tolerations_are_configurable():
     for suffix in ("-web", "-runner"):
         spec = one(docs, "Deployment", suffix)["spec"]["template"]["spec"]
         assert spec["nodeSelector"] == {"kubernetes.io/arch": "arm64"}
+
+
+# --- client IP behind the ingress controller ------------------------------
+
+
+def _web_container(docs):
+    deployment = one(docs, "Deployment", "-web")
+    return deployment["spec"]["template"]["spec"]["containers"][0]
+
+
+def test_web_trusts_one_proxy_by_default():
+    """Traefik is the one proxy in front of the web pod.
+
+    The rate limiter takes the client IP from the X-Forwarded-For entry that
+    this many proxies add, counted from the right, so a client cannot forge it.
+    """
+    env = container_env(_web_container(render()))
+    assert env["PRESENCE_TRUSTED_PROXIES"] == "1"
+
+
+def test_web_trusted_proxy_count_is_configurable():
+    docs = render("--set", "web.trustedProxies=2")
+    assert container_env(_web_container(docs))["PRESENCE_TRUSTED_PROXIES"] == "2"

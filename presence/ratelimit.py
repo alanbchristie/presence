@@ -13,21 +13,32 @@ operation, so under concurrent requests the running total may be off by one;
 that is acceptable for a throttle (it never under-counts to zero) and avoids
 introducing a lock on the request path.
 """
+from django.conf import settings
 from django.core.cache import cache
 
 
 def client_ip(request) -> str:
-    """Best-effort client IP for keying rate limits.
+    """Client IP for keying rate limits.
 
-    Caddy is the sole front end and sets ``X-Forwarded-For``; the originating
-    client is its first entry. Fall back to ``REMOTE_ADDR`` for direct
-    (no-proxy) access, and to a constant when neither is present so the limiter
-    still groups otherwise-unidentified callers together.
+    A client can send any ``X-Forwarded-For`` header, so its leftmost entries
+    cannot be trusted. Each proxy in front of the app (Caddy or Traefik)
+    adds the address it received the request from on the right. So the
+    client is the entry ``PRESENCE_TRUSTED_PROXIES`` places from the right.
+
+    ``REMOTE_ADDR`` is used when there is no proxy (0), and when the header
+    has fewer entries than there are proxies: then the request did not pass
+    through all of them, and no entry can be trusted. A constant is used when
+    neither is present, so the limiter still groups such callers together.
     """
-    forwarded = request.headers.get("X-Forwarded-For", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "") or "unknown"
+    remote_addr = request.META.get("REMOTE_ADDR", "") or "unknown"
+    proxies = settings.PRESENCE_TRUSTED_PROXIES
+    if proxies == 0:
+        return remote_addr
+    header = request.headers.get("X-Forwarded-For", "")
+    entries = [entry.strip() for entry in header.split(",") if entry.strip()]
+    if len(entries) < proxies:
+        return remote_addr
+    return entries[-proxies]
 
 
 def _cache_key(scope: str, subject: str) -> str:

@@ -134,6 +134,26 @@ def resolve_databases(environ: dict, *, base_dir: Path) -> dict:
     }
 
 
+def resolve_trusted_proxies(environ: dict) -> int:
+    """Return how many proxies in front of the app add X-Forwarded-For.
+
+    The rate limiter uses this count to find the client IP (see
+    ``presence.ratelimit.client_ip``). The default of 1 matches Caddy
+    (compose) and Traefik (Helm). Use 0 when clients reach the app directly.
+    A value that is not a non-negative integer stops the app: a guess here
+    could let clients forge their IP and avoid the limiter.
+    """
+    raw = (environ.get("PRESENCE_TRUSTED_PROXIES") or "").strip()
+    if not raw:
+        return 1
+    if not raw.isdecimal():
+        raise ImproperlyConfigured(
+            "PRESENCE_TRUSTED_PROXIES must be a whole number of 0 or more, "
+            f"not {raw!r}."
+        )
+    return int(raw)
+
+
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = resolve_debug(os.environ)
 
@@ -150,6 +170,11 @@ ALLOWED_HOSTS = [
 # location position as a three-word address; without it the form still
 # accepts decimal lat,lon pairs and explains why W3W input is refused.
 W3W_API_KEY = os.environ.get("W3W_API_KEY", "").strip()
+
+# How many proxies (Caddy, Traefik) add an X-Forwarded-For entry in front of
+# the app. The rate limiter trusts only those entries. See
+# resolve_trusted_proxies() above.
+PRESENCE_TRUSTED_PROXIES = resolve_trusted_proxies(os.environ)
 
 # Origins trusted for unsafe (POST/PUT/...) requests. Django 4.0+ requires the
 # scheme, and an HTTPS origin must be listed explicitly here even if its host is
