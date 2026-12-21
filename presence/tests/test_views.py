@@ -573,3 +573,41 @@ def test_version_available_in_template_context(client, settings):
     response = client.get(reverse("login"))
 
     assert response.context["version"] == "1.2.3"
+
+
+def test_admin_login_redirects_to_throttled_login(client):
+    # The admin site's own login view has no rate limit, so /admin/login/
+    # must hand over to the throttled /login/ view, keeping ?next=.
+    response = client.get("/admin/login/?next=/admin/")
+
+    assert response.status_code == 302
+    assert response["Location"] == reverse("login") + "?next=/admin/"
+
+
+def test_admin_login_post_does_not_check_the_password(client, django_user_model):
+    # A POST to /admin/login/ must not authenticate, even with the correct
+    # password: otherwise it is an unthrottled way to guess passwords.
+    django_user_model.objects.create_superuser(
+        username="admin", email="admin@example.com", password="pw"
+    )
+
+    response = client.post("/admin/login/", {"username": "admin", "password": "pw"})
+
+    assert response.status_code == 302
+    assert response["Location"].startswith(reverse("login"))
+    assert "_auth_user_id" not in client.session
+
+
+def test_staff_reach_the_admin_through_the_throttled_login(client, django_user_model):
+    django_user_model.objects.create_superuser(
+        username="admin", email="admin@example.com", password="pw"
+    )
+
+    response = client.post(
+        reverse("login") + "?next=/admin/",
+        {"username": "admin", "password": "pw", "next": "/admin/"},
+    )
+
+    assert response.status_code == 302
+    assert response["Location"] == "/admin/"
+    assert client.get("/admin/").status_code == 200

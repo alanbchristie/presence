@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 from presence import views as presence_views
 
@@ -34,6 +35,13 @@ urlpatterns = [
     path("location/<int:pk>/delete/", presence_views.location_delete, name="location_delete"),
     path("login/", presence_views.ThrottledLoginView.as_view(), name="login"),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
+    # The admin site's own login view has no rate limit, so it would be an
+    # unthrottled way to guess passwords. Send it to the throttled view
+    # instead (keeping ?next=). This must come before admin.site.urls.
+    path(
+        "admin/login/",
+        RedirectView.as_view(pattern_name="login", query_string=True),
+    ),
     path("admin/", admin.site.urls),
     path("api/", include("presence.urls")),
 ]
